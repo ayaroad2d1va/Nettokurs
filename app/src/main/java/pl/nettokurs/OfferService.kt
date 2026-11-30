@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.location.Location
+import android.location.LocationManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -21,6 +23,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.Calendar
 import java.util.Locale
 
 class OfferService : AccessibilityService() {
@@ -36,6 +39,7 @@ class OfferService : AccessibilityService() {
     private var tvInfo: TextView? = null
     private var tvWarn: TextView? = null
     private var lastRun = 0L
+    private var lastOfferTs = 0L
     private var shownKey = ""
     private var dismissedKey = ""
     private val seenPkgs = HashSet<String>()
@@ -43,7 +47,6 @@ class OfferService : AccessibilityService() {
     private val goneR = Runnable { hideNow(); shownKey = ""; dismissedKey = "" }
     private val autoR = Runnable { hideNow() }
 
-    // Co 60 sekund raportuje aktywne użycie do Supabase (licznik 2h dla FREE + sprawdzanie bana/licencji)
     private val heartbeatR = object : Runnable {
         override fun run() {
             if (Prefs.bool(this@OfferService, Prefs.ACTIVE, true) && Prefs.isLoggedIn(this@OfferService)) {
@@ -78,6 +81,7 @@ class OfferService : AccessibilityService() {
 
     private fun scan() {
         var found: Offer? = null
+        var foundTexts = ""
         for (w in windows) {
             val root = w.root ?: continue
             try {
@@ -91,7 +95,11 @@ class OfferService : AccessibilityService() {
                 }
                 if (!Prefs.appOn(this, app)) continue
                 val tx = ArrayList<String>(); Parser.texts(root, tx)
-                Parser.parse(app, tx)?.let { found = it; Log.d("NettoKurs", "$pkg -> $it") }
+                Parser.parse(app, tx)?.let {
+                    found = it
+                    foundTexts = tx.joinToString(" ").lowercase(pl)
+                    Log.d("NettoKurs", "$pkg ->$it")
+                }
             } finally { root.recycle() }
         }
         val o = found ?: return
@@ -99,24 +107,108 @@ class OfferService : AccessibilityService() {
         val key = "${o.app}_${o.price}_${o.pickKm}_${o.tripKm}"
         if (key == dismissedKey || key == shownKey) return
         shownKey = key
+
+        val nowMs = System.currentTimeMillis()
+        val idleMin = if (lastOfferTs > 0L) ((nowMs - lastOfferTs) / 60_000L).toInt() else 0
+        lastOfferTs = nowMs
+
         val r = Engine.evaluate(this, o)
+        val matchedZone = Prefs.deadZoneWords(this).firstOrNull { foundTexts.contains(it) }
+        val (effectiveLevel, smartTag) = applySmartThresholds(r, matchedZone, idleMin)
+
         Prefs.addStat(this, o.app, r.perKm)
-        show(o, r)
+
+        // Ciche zasilanie własnej mapy popytu w Supabase
+        val grid = passiveGridLocation()
+        LicenseManager.logDemand(
+            this,
+            o.app.label,
+            grid?.first,
+            grid?.second,
+            matchedZone,
+            o.price.toDouble(),
+            r.km.toDouble(),
+            o.pickKm.toDouble(),
+            r.perKm.toDouble()
+        )
+
+        show(o, r, effectiveLevel, smartTag)
         h.removeCallbacks(autoR); h.postDelayed(autoR, Prefs.hideSec(this).coerceIn(3, 60) * 1000L)
-        if (r.level == Level.GREEN) alert()
-        if (Prefs.ttsOn(this) && ttsReady) speakOffer(r)
+        if (effectiveLevel == Level.GREEN) alert()
+        if (Prefs.ttsOn(this) && ttsReady) speakOffer(r, effectiveLevel)
     }
 
-    private fun speakOffer(r: Result) {
+    private fun applySmartThresholds(r: Result, matchedZone: String?, idleMin: Int): Pair<Level, String> {
+        if (!Prefs.smartThresholds(this) || r.warning.isNotEmpty()) return r.level to ""
+        var delta = 0f
+        val tags = ArrayList<String>()
+
+        val cal = Calendar.getInstance()
+        val dow = cal.get(Calendar.DAY_OF_WEEK)
+        val hour = cal.get(Calendar.HOUR_OF_DAY)
+        val isWeekday = dow in Calendar.MONDAY..Calendar.FRIDAY
+        val isMonThu = dow in Calendar.MONDAY..Calendar.THURSDAY
+
+        if (isMonThu && hour in 10..14) {
+            delta -= 0.30f
+            tags += "Dołek"
+        } else if ((isWeekday && hour in 7..8) ||
+            ((dow == Calendar.FRIDAY || dow == Calendar.SATURDAY) && hour >= 21) ||
+            ((dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) && hour <= 3)
+        ) {
+            delta += 0.30f
+            tags += "Szczyt"
+        }
+
+        if (matchedZone != null) {
+            delta -= 0.35f
+            tags += "WYJAZD (${matchedZone.uppercase(pl)})"
+        }
+
+        if (idleMin in 10..180) {
+            delta -= if (idleMin >= 15) 0.35f else 0.20f
+            tags += "Postój ${idleMin}m"
+        }
+
+        if (tags.isEmpty()) return r.level to ""
+
+        val effGreen = (Prefs.green(this) + delta).coerceAtLeast(1.0f)
+        val effOrange = (Prefs.orange(this) + delta).coerceAtLeast(0.8f)
+        val level = when {
+            r.perKm >= effGreen -> Level.GREEN
+            r.perKm >= effOrange -> Level.ORANGE
+            else -> Level.RED
+        }
+        return level to "⚡ ${tags.joinToString(" · ")}"
+    }
+
+    @Suppress("MissingPermission")
+    private fun passiveGridLocation(): Pair<Double, Double>? {
+        return try {
+            val lm = getSystemService(LOCATION_SERVICE) as? LocationManager ?: return null
+            val loc: Location = lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
+                ?: lm.getLastKnownLocation(LocationManager.GPS_PROVIDER)
+                ?: return null
+            // Siatka co 0.005 stopnia (~500m) — chroni prywatność i grupuje strefy popytu
+            val latGrid = Math.round(loc.latitude * 200.0) / 200.0
+            val lngGrid = Math.round(loc.longitude * 200.0) / 200.0
+            latGrid to lngGrid
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun speakOffer(r: Result, level: Level) {
         val zl = r.perKm.toInt()
         val gr = ((r.perKm - zl) * 100).toInt().coerceIn(0, 99)
-        val verdict = when (r.level) {
+        val verdict = when (level) {
             Level.GREEN -> "bierz"
             Level.ORANGE -> "średni"
             Level.RED -> "odpuść"
         }
         val text = if (r.warning.isNotEmpty()) "Uwaga strefa lub daleki dolot. $verdict"
-                   else "$zl złote $gr za kilometr. $verdict"
+                   else "$zl złote $gr za kilometr.$verdict"
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "nk_offer")
     }
 
@@ -169,12 +261,12 @@ class OfferService : AccessibilityService() {
 
     private fun fmtMin(m: Double): String {
         val t = m.toInt()
-        return if (t >= 60) "${t / 60} h ${t % 60} min" else "$t min"
+        return if (t >= 60) "${t / 60} h ${t \% 60} min" else "$t min"
     }
 
-    private fun show(o: Offer, r: Result) {
+    private fun show(o: Offer, r: Result, level: Level, smartTag: String) {
         if (!ensureOverlay()) return
-        val color = when (r.level) {
+        val color = when (level) {
             Level.GREEN -> 0xFF15803D.toInt()
             Level.ORANGE -> 0xFFD97706.toInt()
             Level.RED -> 0xFFB91C1C.toInt()
@@ -189,7 +281,12 @@ class OfferService : AccessibilityService() {
         }
         tvInfo?.text = String.format(pl, "%.1f km · %s (dolot %.1f km)", r.km, fmtMin(r.min), o.pickKm)
         if (r.warning.isNotEmpty()) {
+            tvWarn?.setTextColor(0xFFFFEB3B.toInt())
             tvWarn?.text = r.warning
+            tvWarn?.visibility = View.VISIBLE
+        } else if (smartTag.isNotEmpty()) {
+            tvWarn?.setTextColor(0xFFE0F2FE.toInt())
+            tvWarn?.text = smartTag
             tvWarn?.visibility = View.VISIBLE
         } else {
             tvWarn?.visibility = View.GONE
