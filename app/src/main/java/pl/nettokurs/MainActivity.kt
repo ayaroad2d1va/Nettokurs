@@ -230,7 +230,7 @@ class MainActivity : Activity() {
             addView(sw("Asystent głosowy TTS (czyta stawkę na głos)", Prefs.TTS_ON, false))
             addView(num("Maksymalny dolot do klienta (km, 0 = brak limitu)", Prefs.MAX_PICKUP_KM, 4.0f))
             addView(label("Czarna lista stref (oddziel przecinkiem, np. lotnisko, wasilków)", 12f, MUTED, false).apply { setPadding(0, dp(8), 0, dp(4)) })
-            val bl = EditText(this).apply {
+            val bl = EditText(this@MainActivity).apply {
                 setText(Prefs.str(this@MainActivity, Prefs.BLACKLIST, ""))
                 setTextColor(Color.WHITE); setBackgroundColor(0xFF262B32.toInt()); setPadding(dp(12), dp(10), dp(12), dp(10))
                 hint = "np. choroszcz, kleosin, lotnisko"
@@ -260,12 +260,12 @@ class MainActivity : Activity() {
 
         col.addView(card().apply {
             addView(label("Zaloguj się lub utwórz konto", 15f, TXT, true))
-            val etEmail = EditText(this).apply {
+            val etEmail = EditText(this@MainActivity).apply {
                 hint = "Adres e-mail"; setHintTextColor(MUTED); setTextColor(Color.WHITE)
                 inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 setBackgroundColor(0xFF262B32.toInt()); setPadding(dp(12), dp(10), dp(12), dp(10))
             }
-            val etPass = EditText(this).apply {
+            val etPass = EditText(this@MainActivity).apply {
                 hint = "Hasło"; setHintTextColor(MUTED); setTextColor(Color.WHITE)
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setBackgroundColor(0xFF262B32.toInt()); setPadding(dp(12), dp(10), dp(12), dp(10))
