@@ -11,23 +11,15 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.Executors
 
-/**
- * Zarządza logowaniem (Supabase Auth), wiązaniem urządzenia (anty-multikonto)
- * oraz serwerowym limitem 2 godzin dziennie dla wersji FREE.
- */
 object LicenseManager {
-    // === KONFIGURACJA SUPABASE ===
-    // Wklej tutaj swój Project URL i Anon Key z panelu Supabase (Settings -> API).
-    // Dopóki zostawisz domyślne wartości, aplikacja działa w trybie lokalnym DEMO.
     const val SUPABASE_URL = "https://rcmwwowhgzrsyopemyyt.supabase.co"
     const val SUPABASE_ANON_KEY = "sb_publishable_GkNlWrP1bgFFb4vc0l2sgA_V4iTYNdM"
 
-    const val FREE_DAILY_LIMIT_SEC = 7200 // 2 godziny = 7200 sekund
+    const val FREE_DAILY_LIMIT_SEC = 7200
     private val io = Executors.newSingleThreadExecutor()
 
     fun isLocalDemoMode(): Boolean = SUPABASE_URL.contains("TWOJ_PROJEKT")
 
-    /** Stabilny, zhashowany identyfikator fizycznego telefonu (odporny na multikonta). */
     @SuppressLint("HardwareIds")
     fun deviceHash(c: Context): String {
         val raw = Settings.Secure.getString(c.contentResolver, Settings.Secure.ANDROID_ID) ?: "unknown"
@@ -59,14 +51,13 @@ object LicenseManager {
         return Prefs.int(c, Prefs.USED_SEC, 0)
     }
 
-    /** Logowanie przez Supabase Auth (e-mail + hasło) i natychmiastowe sprawdzenie licencji/urządzenia. */
     fun login(c: Context, email: String, pass: String, onDone: (Boolean, String) -> Unit) {
         if (isLocalDemoMode()) {
             Prefs.setStr(c, Prefs.AUTH_TOKEN, "demo_token")
             Prefs.setStr(c, Prefs.USER_EMAIL, email)
             val plan = if (pass.equals("PRO2026", true)) "pro" else "free"
             Prefs.setStr(c, Prefs.USER_PLAN, plan)
-            onDone(true, "Tryb lokalny DEMO ($plan). Podmień klucze Supabase przed udostępnieniem.")
+            onDone(true, "Tryb lokalny DEMO ($plan).")
             return
         }
         io.execute {
@@ -96,7 +87,6 @@ object LicenseManager {
         }
     }
 
-    /** Rejestracja nowego konta bezpośrednio z aplikacji (lub użyj strony WWW). */
     fun register(c: Context, email: String, pass: String, onDone: (Boolean, String) -> Unit) {
         if (isLocalDemoMode()) {
             login(c, email, pass, onDone)
@@ -118,7 +108,6 @@ object LicenseManager {
         }
     }
 
-    /** Wysyła heartbeat (+addSec sekund pracy) do Supabase RPC; aktualizuje plan, ban i limit urządzenia. */
     fun sendHeartbeat(c: Context, addSec: Int, onDone: (() -> Unit)? = null) {
         if (isLocalDemoMode()) {
             if (!Prefs.isPro(c) && addSec > 0) {
@@ -136,6 +125,45 @@ object LicenseManager {
         }
     }
 
+    /** Cicho wysyła zanonimizowany sygnał popytu do tabeli demand_logs w Supabase. */
+    fun logDemand(
+        c: Context,
+        appName: String,
+        latGrid: Double?,
+        lngGrid: Double?,
+        zoneHint: String?,
+        pricePln: Double,
+        totalKm: Double,
+        pickupKm: Double,
+        ratePerKm: Double
+    ) {
+        if (isLocalDemoMode()) return
+        val token = Prefs.str(c, Prefs.AUTH_TOKEN)
+        if (token.isEmpty()) return
+        io.execute {
+            try {
+                val body = JSONObject().apply {
+                    put("app_name", appName)
+                    if (latGrid != null && lngGrid != null) {
+                        put("lat_grid", latGrid)
+                        put("lng_grid", lngGrid)
+                    }
+                    if (!zoneHint.isNullOrBlank()) put("zone_hint", zoneHint)
+                    put("price_pln", Math.round(pricePln * 100.0) / 100.0)
+                    put("total_km", Math.round(totalKm * 100.0) / 100.0)
+                    put("pickup_km", Math.round(pickupKm * 100.0) / 100.0)
+                    put("rate_per_km", Math.round(ratePerKm * 100.0) / 100.0)
+                }.toString()
+                val (code, resp) = post("$SUPABASE_URL/rest/v1/demand_logs", body, token)
+                if (code !in 200..299) {
+                    Log.w("NettoKurs", "demand_log HTTP $code:$resp")
+                }
+            } catch (e: Exception) {
+                Log.e("NettoKurs", "demand_log error", e)
+            }
+        }
+    }
+
     private fun syncLicenseBlocking(c: Context, addSec: Int): String? {
         val token = Prefs.str(c, Prefs.AUTH_TOKEN)
         if (token.isEmpty()) return "Brak sesji"
@@ -146,7 +174,7 @@ object LicenseManager {
                 .toString()
             val (code, resp) = post("$SUPABASE_URL/rest/v1/rpc/heartbeat_usage", payload, token)
             if (code !in 200..299) {
-                Log.w("NettoKurs", "heartbeat HTTP $code: $resp")
+                Log.w("NettoKurs", "heartbeat HTTP $code:$resp")
                 return null
             }
             val j = JSONObject(resp)
