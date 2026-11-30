@@ -13,6 +13,7 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.*
 import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
@@ -27,20 +28,28 @@ class MainActivity : Activity() {
     private val MUTED = 0xFF9CA3AF.toInt()
     private val ACC = 0xFF22C55E.toInt()
     private val WARN = 0xFFF59E0B.toInt()
+    private val ERR = 0xFFEF4444.toInt()
 
     // TESTOWY identyfikator banera AdMob od Google. Podmień na własny po utworzeniu jednostki reklamowej!
     private val ADMOB_BANNER_ID = "ca-app-pub-3940256099942544/6300978111"
 
     private lateinit var content: FrameLayout
     private lateinit var adContainer: FrameLayout
+    private lateinit var navBar: LinearLayout
     private var adView: AdView? = null
     private val pages = ArrayList<View>()
+
     private lateinit var tvAcc: TextView
     private lateinit var tvOvl: TextView
     private lateinit var tvStats: TextView
     private lateinit var tvLicense: TextView
     private lateinit var tvAccountInfo: TextView
     private lateinit var swActive: Switch
+
+    private lateinit var proLockBanner: LinearLayout
+    private lateinit var proFieldsContainer: LinearLayout
+    private lateinit var accountStatusCard: LinearLayout
+    private lateinit var loginFormCard: LinearLayout
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -56,7 +65,7 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(16), dp(18), dp(8))
         }
         header.addView(label("NettoKurs", 22f, TXT, true), LinearLayout.LayoutParams(0, -2, 1f))
-        tvLicense = label("FREE", 12f, WARN, true)
+        tvLicense = label("WYMAGANE LOGOWANIE", 12f, WARN, true)
         header.addView(tvLicense)
         root.addView(header)
 
@@ -69,20 +78,21 @@ class MainActivity : Activity() {
         pages += pageAccount()
         pages.forEach { content.addView(it) }
 
-        // Kontener na reklamy AdMob (widoczny tylko dla planu FREE)
         adContainer = FrameLayout(this).apply { setBackgroundColor(0xFF0B0D0F.toInt()) }
         root.addView(adContainer, LinearLayout.LayoutParams(-1, -2))
 
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD) }
+        navBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setBackgroundColor(CARD) }
         listOf("START", "APKI", "PRO", "KONTO").forEachIndexed { i, n ->
-            bar.addView(Button(this).apply {
+            navBar.addView(Button(this).apply {
                 text = n; textSize = 12f; setTextColor(TXT); setBackgroundColor(Color.TRANSPARENT)
-                setOnClickListener { select(i) }
+                setOnClickListener {
+                    if (isAccessAllowed()) select(i) else select(3)
+                }
             }, LinearLayout.LayoutParams(0, dp(52), 1f))
         }
-        root.addView(bar)
+        root.addView(navBar)
         setContentView(root)
-        select(if (Prefs.isLoggedIn(this)) 0 else 3)
+        select(if (isAccessAllowed()) 0 else 3)
     }
 
     override fun onResume() {
@@ -96,8 +106,21 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun isAccessAllowed(): Boolean {
+        return Prefs.isLoggedIn(this) && !Prefs.bool(this, Prefs.IS_BANNED, false)
+    }
+
     private fun select(i: Int) {
         pages.forEachIndexed { k, p -> p.visibility = if (k == i) View.VISIBLE else View.GONE }
+    }
+
+    private fun setEnabledRecursive(v: View, enabled: Boolean) {
+        v.isEnabled = enabled
+        if (v is ViewGroup) {
+            for (i in 0 until v.childCount) {
+                setEnabledRecursive(v.getChildAt(i), enabled)
+            }
+        }
     }
 
     private fun accOn(): Boolean {
@@ -108,7 +131,7 @@ class MainActivity : Activity() {
     private fun ovlOn() = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
 
     private fun refreshAds() {
-        if (Prefs.isPro(this)) {
+        if (!isAccessAllowed() || Prefs.isPro(this)) {
             adContainer.visibility = View.GONE
             adView?.destroy(); adView = null; adContainer.removeAllViews()
         } else {
@@ -129,21 +152,34 @@ class MainActivity : Activity() {
         val pro = Prefs.isPro(this)
         val logged = Prefs.isLoggedIn(this)
         val banned = Prefs.bool(this, Prefs.IS_BANNED, false)
+        val allowed = logged && !banned
+
+        // Twarda blokada: bez logowania lub przy banie ukrywamy pasek zakładek i trzymamy na ekranie KONTO
+        navBar.visibility = if (allowed) View.VISIBLE else View.GONE
+        if (!allowed) select(3)
+
+        accountStatusCard.visibility = if (logged || banned) View.VISIBLE else View.GONE
+        loginFormCard.visibility = if (!logged) View.VISIBLE else View.GONE
+
+        // Blokada pól PRO dla konta FREE
+        proLockBanner.visibility = if (pro) View.GONE else View.VISIBLE
+        setEnabledRecursive(proFieldsContainer, pro)
+        proFieldsContainer.alpha = if (pro) 1.0f else 0.45f
 
         tvLicense.text = when {
             banned -> "ZABLOKOWANE"
-            pro -> "PLAN PRO · BEZ LIMITU"
             !logged -> "ZALOGUJ SIĘ"
+            pro -> "PLAN PRO · BEZ LIMITU"
             else -> "FREE · Zostało ${LicenseManager.remainingFreeMinutes(this)} min/dziś"
         }
         tvLicense.setTextColor(when {
-            banned -> 0xFFEF4444.toInt()
+            banned -> ERR
             pro -> ACC
             else -> WARN
         })
 
         tvAcc.text = if (accOn()) "✔ Usługa dostępności: WŁĄCZONA" else "✖ Usługa dostępności: wyłączona"
-        tvAcc.setTextColor(if (accOn()) ACC else 0xFFEF4444.toInt())
+        tvAcc.setTextColor(if (accOn()) ACC else ERR)
         tvOvl.text = if (ovlOn()) "✔ Nakładka ekranowa: włączona" else "• Nakładka ekranowa: wyłączona"
         tvOvl.setTextColor(if (ovlOn()) ACC else WARN)
 
@@ -161,8 +197,8 @@ class MainActivity : Activity() {
 
         val email = Prefs.str(this, Prefs.USER_EMAIL, "Nie zalogowano")
         val devShort = LicenseManager.deviceHash(this).take(10).uppercase()
-        tvAccountInfo.text = "Konto: $email\nPlan: ${Prefs.str(this, Prefs.USER_PLAN, "free").uppercase()}\nID urządzenia: $devShort" +
-            if (LicenseManager.isLocalDemoMode()) "\n\n[TRYB DEMO: wpisz hasło PRO2026 żeby przetestować funkcje PRO]" else ""
+        val banNote = if (banned) "\n\n✖ To konto zostało zablokowane." else ""
+        tvAccountInfo.text = "Konto: $email\nPlan: ${Prefs.str(this, Prefs.USER_PLAN, "free").uppercase()}\nID urządzenia: $devShort$banNote"
 
         refreshAds()
     }
@@ -217,15 +253,23 @@ class MainActivity : Activity() {
 
     // ---------- STRONA 3: FUNKCJE PRO ----------
     private fun pagePro(): View = scroll { col ->
-        col.addView(card().apply {
+        proLockBanner = card().apply {
+            setBackgroundColor(0xFF2B2111.toInt())
+            addView(label("🔒 Funkcje dostępne w planie PRO", 15f, WARN, true))
+            addView(label("W darmowym planie FREE poniższe ustawienia są zablokowane. Aktywuj plan PRO, aby liczyć realny zysk po paliwie, włączyć czarną listę stref i lektora głosowego.", 12f, TXT, false))
+        }
+        col.addView(proLockBanner)
+
+        proFieldsContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        proFieldsContainer.addView(card().apply {
             addView(label("Kalkulator realnego zysku NETTO (PRO)", 15f, ACC, true))
-            addView(label("W planie PRO kafelek od razu odejmuje paliwo/LPG, serwis i prowizję partnera flotowego.", 12f, MUTED, false))
+            addView(label("Odejmuje paliwo/LPG, serwis i prowizję partnera flotowego.", 12f, MUTED, false))
             addView(num("Spalanie auta (L / 100 km)", Prefs.FUEL_L100, 9.5f))
             addView(num("Cena paliwa / LPG (zł / L)", Prefs.FUEL_PRICE, 2.95f))
             addView(num("Serwis i amortyzacja (zł / km)", Prefs.MAINT_KM, 0.25f))
             addView(num("Prowizja partnera flotowego (%)", Prefs.FLEET_PCT, 0f))
         })
-        col.addView(card().apply {
+        proFieldsContainer.addView(card().apply {
             addView(label("Automatyzacja i bezpieczeństwo (PRO)", 15f, ACC, true))
             addView(sw("Asystent głosowy TTS (czyta stawkę na głos)", Prefs.TTS_ON, false))
             addView(num("Maksymalny dolot do klienta (km, 0 = brak limitu)", Prefs.MAX_PICKUP_KM, 4.0f))
@@ -243,12 +287,13 @@ class MainActivity : Activity() {
             })
             addView(bl)
         })
+        col.addView(proFieldsContainer)
     }
 
     // ---------- STRONA 4: KONTO I LICENCJA ----------
     private fun pageAccount(): View = scroll { col ->
         tvAccountInfo = label("", 14f, TXT, false)
-        col.addView(card().apply {
+        accountStatusCard = card().apply {
             addView(label("Status licencji", 12f, MUTED, false))
             addView(tvAccountInfo)
             addView(button("Wyloguj") {
@@ -256,44 +301,50 @@ class MainActivity : Activity() {
                 refresh()
                 Toast.makeText(this@MainActivity, "Wylogowano", Toast.LENGTH_SHORT).show()
             })
-        })
+        }
+        col.addView(accountStatusCard)
 
-        col.addView(card().apply {
-            addView(label("Zaloguj się lub utwórz konto", 15f, TXT, true))
+        loginFormCard = card().apply {
+            addView(label("Zaloguj się, aby korzystać z NettoKurs", 16f, TXT, true))
+            addView(label("Dostęp do aplikacji wymaga aktywnego konta (FREE 2h/dzień lub PRO).", 12f, MUTED, false))
             val etEmail = EditText(this@MainActivity).apply {
                 hint = "Adres e-mail"; setHintTextColor(MUTED); setTextColor(Color.WHITE)
                 inputType = InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
                 setBackgroundColor(0xFF262B32.toInt()); setPadding(dp(12), dp(10), dp(12), dp(10))
             }
             val etPass = EditText(this@MainActivity).apply {
-                hint = "Hasło"; setHintTextColor(MUTED); setTextColor(Color.WHITE)
+                hint = "Hasło (min. 6 znaków)"; setHintTextColor(MUTED); setTextColor(Color.WHITE)
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                 setBackgroundColor(0xFF262B32.toInt()); setPadding(dp(12), dp(10), dp(12), dp(10))
             }
             val tvStatus = label("", 13f, WARN, false)
-            addView(etEmail, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(8), 0, dp(8)) })
+            addView(etEmail, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(10), 0, dp(8)) })
             addView(etPass, LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(8)) })
             addView(tvStatus)
             addView(button("Zaloguj się") {
                 tvStatus.text = "Łączenie..."
+                tvStatus.setTextColor(WARN)
                 LicenseManager.login(this@MainActivity, etEmail.text.toString().trim(), etPass.text.toString()) { ok, msg ->
                     runOnUiThread {
                         tvStatus.text = msg
-                        tvStatus.setTextColor(if (ok) ACC else 0xFFEF4444.toInt())
+                        tvStatus.setTextColor(if (ok) ACC else ERR)
                         refresh()
+                        if (ok && isAccessAllowed()) select(0)
                     }
                 }
             })
             addView(button("Utwórz nowe konto (FREE)") {
                 tvStatus.text = "Rejestracja..."
+                tvStatus.setTextColor(WARN)
                 LicenseManager.register(this@MainActivity, etEmail.text.toString().trim(), etPass.text.toString()) { ok, msg ->
                     runOnUiThread {
                         tvStatus.text = msg
-                        tvStatus.setTextColor(if (ok) ACC else 0xFFEF4444.toInt())
+                        tvStatus.setTextColor(if (ok) ACC else ERR)
                     }
                 }
             })
-        })
+        }
+        col.addView(loginFormCard)
     }
 
     // ---------- pomocnicze ----------
