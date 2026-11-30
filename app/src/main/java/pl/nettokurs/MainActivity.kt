@@ -1,7 +1,9 @@
 package pl.nettokurs
 
+import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
@@ -30,7 +32,6 @@ class MainActivity : Activity() {
     private val WARN = 0xFFF59E0B.toInt()
     private val ERR = 0xFFEF4444.toInt()
 
-    // TESTOWY identyfikator banera AdMob od Google. Podmień na własny po utworzeniu jednostki reklamowej!
     private val ADMOB_BANNER_ID = "ca-app-pub-3940256099942544/6300978111"
 
     private lateinit var content: FrameLayout
@@ -41,6 +42,7 @@ class MainActivity : Activity() {
 
     private lateinit var tvAcc: TextView
     private lateinit var tvOvl: TextView
+    private lateinit var tvLoc: TextView
     private lateinit var tvStats: TextView
     private lateinit var tvLicense: TextView
     private lateinit var tvAccountInfo: TextView
@@ -101,6 +103,11 @@ class MainActivity : Activity() {
         refresh()
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        refresh()
+    }
+
     override fun onDestroy() {
         adView?.destroy()
         super.onDestroy()
@@ -130,6 +137,9 @@ class MainActivity : Activity() {
 
     private fun ovlOn() = Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(this)
 
+    private fun locOn() = Build.VERSION.SDK_INT < 23 ||
+        checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
     private fun refreshAds() {
         if (!isAccessAllowed() || Prefs.isPro(this)) {
             adContainer.visibility = View.GONE
@@ -154,14 +164,12 @@ class MainActivity : Activity() {
         val banned = Prefs.bool(this, Prefs.IS_BANNED, false)
         val allowed = logged && !banned
 
-        // Twarda blokada: bez logowania lub przy banie ukrywamy pasek zakładek i trzymamy na ekranie KONTO
         navBar.visibility = if (allowed) View.VISIBLE else View.GONE
         if (!allowed) select(3)
 
         accountStatusCard.visibility = if (logged || banned) View.VISIBLE else View.GONE
         loginFormCard.visibility = if (!logged) View.VISIBLE else View.GONE
 
-        // Blokada pól PRO dla konta FREE
         proLockBanner.visibility = if (pro) View.GONE else View.VISIBLE
         setEnabledRecursive(proFieldsContainer, pro)
         proFieldsContainer.alpha = if (pro) 1.0f else 0.45f
@@ -182,6 +190,8 @@ class MainActivity : Activity() {
         tvAcc.setTextColor(if (accOn()) ACC else ERR)
         tvOvl.text = if (ovlOn()) "✔ Nakładka ekranowa: włączona" else "• Nakładka ekranowa: wyłączona"
         tvOvl.setTextColor(if (ovlOn()) ACC else WARN)
+        tvLoc.text = if (locOn()) "✔ Lokalizacja (mapa popytu): włączona" else "• Lokalizacja (mapa popytu): wyłączona"
+        tvLoc.setTextColor(if (locOn()) ACC else WARN)
 
         val st = Prefs.stats(this)
         val sb = StringBuilder()
@@ -210,13 +220,17 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, v -> Prefs.setBool(this@MainActivity, Prefs.ACTIVE, v) }
         }
         col.addView(card().apply { addView(swActive) })
-        tvAcc = label("", 14f, TXT, false); tvOvl = label("", 14f, TXT, false)
+        tvAcc = label("", 14f, TXT, false); tvOvl = label("", 14f, TXT, false); tvLoc = label("", 14f, TXT, false)
         col.addView(card().apply {
             addView(label("Uprawnienia systemowe", 12f, MUTED, false)); addView(tvAcc)
             addView(button("Włącz usługę dostępności") { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) })
             addView(tvOvl)
             addView(button("Nadaj zgodę na nakładkę") {
                 if (Build.VERSION.SDK_INT >= 23) startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            })
+            addView(tvLoc)
+            addView(button("Włącz lokalizację (mapa popytu)") {
+                if (Build.VERSION.SDK_INT >= 23) requestPermissions(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION), 101)
             })
         })
         tvStats = label("", 16f, TXT, true)
@@ -256,7 +270,7 @@ class MainActivity : Activity() {
         proLockBanner = card().apply {
             setBackgroundColor(0xFF2B2111.toInt())
             addView(label("🔒 Funkcje dostępne w planie PRO", 15f, WARN, true))
-            addView(label("W darmowym planie FREE poniższe ustawienia są zablokowane. Aktywuj plan PRO, aby liczyć realny zysk po paliwie, włączyć czarną listę stref i lektora głosowego.", 12f, TXT, false))
+            addView(label("W darmowym planie FREE poniższe ustawienia są zablokowane. Aktywuj plan PRO, aby liczyć realny zysk po paliwie, włączyć inteligentne progi, czarną listę stref i lektora głosowego.", 12f, TXT, false))
         }
         col.addView(proLockBanner)
 
@@ -270,10 +284,25 @@ class MainActivity : Activity() {
             addView(num("Prowizja partnera flotowego (%)", Prefs.FLEET_PCT, 0f))
         })
         proFieldsContainer.addView(card().apply {
-            addView(label("Automatyzacja i bezpieczeństwo (PRO)", 15f, ACC, true))
+            addView(label("Automatyzacja i inteligentne progi (PRO)", 15f, ACC, true))
+            addView(sw("Inteligentne progi (pora dnia, postój 10m+, wyjazd)", Prefs.SMART_THRESHOLDS, true))
+            addView(label("Martwe strefy / Peryferia (obniża próg na wyjazd o -0,35 zł/km)", 12f, MUTED, false).apply { setPadding(0, dp(8), 0, dp(4)) })
+            val dz = EditText(this@MainActivity).apply {
+                setText(Prefs.str(this@MainActivity, Prefs.DEAD_ZONES, Prefs.DEFAULT_DEAD_ZONES))
+                setTextColor(Color.WHITE); setBackgroundColor(0xFF262B32.toInt()); setPadding(dp(12), dp(10), dp(12), dp(10))
+                hint = "np. dojlidy, zawady, bacieczki"
+                setHintTextColor(MUTED)
+            }
+            dz.addTextChangedListener(object : TextWatcher {
+                override fun afterTextChanged(s: Editable?) { Prefs.setStr(this@MainActivity, Prefs.DEAD_ZONES, s?.toString() ?: "") }
+                override fun beforeTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+                override fun onTextChanged(a: CharSequence?, b: Int, c: Int, d: Int) {}
+            })
+            addView(dz)
+
             addView(sw("Asystent głosowy TTS (czyta stawkę na głos)", Prefs.TTS_ON, false))
             addView(num("Maksymalny dolot do klienta (km, 0 = brak limitu)", Prefs.MAX_PICKUP_KM, 4.0f))
-            addView(label("Czarna lista stref (oddziel przecinkiem, np. lotnisko, wasilków)", 12f, MUTED, false).apply { setPadding(0, dp(8), 0, dp(4)) })
+            addView(label("Czarna lista stref (czerwony alarm, oddziel przecinkiem)", 12f, MUTED, false).apply { setPadding(0, dp(8), 0, dp(4)) })
             val bl = EditText(this@MainActivity).apply {
                 setText(Prefs.str(this@MainActivity, Prefs.BLACKLIST, ""))
                 setTextColor(Color.WHITE); setBackgroundColor(0xFF262B32.toInt()); setPadding(dp(12), dp(10), dp(12), dp(10))
