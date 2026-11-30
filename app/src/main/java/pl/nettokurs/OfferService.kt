@@ -261,7 +261,7 @@ class OfferService : AccessibilityService() {
 
     private fun fmtMin(m: Double): String {
         val t = m.toInt()
-        return if (t >= 60) "${t / 60} h ${t \% 60} min" else "$t min"
+       return if (t >= 60) "${t / 60} h ${t % 60} min" else "$t min"
     }
 
     private fun show(o: Offer, r: Result, level: Level, smartTag: String) {
