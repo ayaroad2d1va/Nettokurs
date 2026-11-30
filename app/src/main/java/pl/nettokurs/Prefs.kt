@@ -16,7 +16,7 @@ object Prefs {
     const val POS_X = "pos_x"
     const val POS_Y = "pos_y"
 
-    // PRO: koszty własne, TTS, strefy, filtr dolotu
+    // PRO: koszty własne, TTS, strefy, filtr dolotu, inteligentne progi
     const val FUEL_L100 = "fuel_l100"
     const val FUEL_PRICE = "fuel_price"
     const val MAINT_KM = "maint_km"
@@ -24,6 +24,9 @@ object Prefs {
     const val MAX_PICKUP_KM = "max_pickup_km"
     const val TTS_ON = "tts_on"
     const val BLACKLIST = "blacklist"
+    const val SMART_THRESHOLDS = "smart_thresholds"
+    const val DEAD_ZONES = "dead_zones"
+    const val DEFAULT_DEAD_ZONES = "dojlidy, zawady, bacieczki, starosielce, krywlany, pietrasze"
 
     // Sesja i licencja
     const val AUTH_TOKEN = "auth_token"
@@ -65,14 +68,17 @@ object Prefs {
         return (p == "pro" || p == "beta") && !bool(c, IS_BANNED, false)
     }
     fun isLoggedIn(c: Context) = str(c, AUTH_TOKEN).isNotEmpty() || LicenseManager.isLocalDemoMode()
-    fun fuelL100(c: Context) = float(c, FUEL_L100, 9.5f)        // np. 9.5 L LPG/100km
-    fun fuelPrice(c: Context) = float(c, FUEL_PRICE, 2.95f)     // cena paliwa/LPG
-    fun maintKm(c: Context) = float(c, MAINT_KM, 0.25f)         // serwis + amortyzacja zł/km
-    fun fleetPct(c: Context) = float(c, FLEET_PCT, 0f)          // prowizja partnera flotowego %
-    fun maxPickupKm(c: Context) = float(c, MAX_PICKUP_KM, 4.0f) // max dolot w km (0 = wyłączone)
+    fun fuelL100(c: Context) = float(c, FUEL_L100, 9.5f)
+    fun fuelPrice(c: Context) = float(c, FUEL_PRICE, 2.95f)
+    fun maintKm(c: Context) = float(c, MAINT_KM, 0.25f)
+    fun fleetPct(c: Context) = float(c, FLEET_PCT, 0f)
+    fun maxPickupKm(c: Context) = float(c, MAX_PICKUP_KM, 4.0f)
     fun ttsOn(c: Context) = bool(c, TTS_ON, false) && isPro(c)
+    fun smartThresholds(c: Context) = bool(c, SMART_THRESHOLDS, true) && isPro(c)
     fun blacklistWords(c: Context): List<String> =
         str(c, BLACKLIST, "").split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
+    fun deadZoneWords(c: Context): List<String> =
+        str(c, DEAD_ZONES, DEFAULT_DEAD_ZONES).split(",").map { it.trim().lowercase() }.filter { it.length >= 3 }
 
     // --- statystyki dzienne (ogólne + per aplikacja dla PRO) ---
     fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
