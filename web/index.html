@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NettoKurs — Kalkulator realnej stawki dla kierowców</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #F6F5F1;
+      --surface: #FFFFFF;
+      --ink: #141413;
+      --muted: #5F5E5A;
+      --line: #E3E1D8;
+      --green: #15803D;
+      --green-bg: #ECFDF3;
+      --red: #B91C1C;
+      --red-bg: #FEF2F2;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      line-height: 1.55;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+    a { color: inherit; text-decoration: none; }
+    .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+    header {
+      border-bottom: 1px solid var(--line);
+      background: var(--bg);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .nav {
+      height: 68px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .brand {
+      font-weight: 700;
+      font-size: 17px;
+      letter-spacing: -0.02em;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-mark {
+      width: 24px; height: 24px;
+      background: var(--ink);
+      color: var(--bg);
+      display: grid; place-items: center;
+      font-size: 13px; font-weight: 700;
+      border-radius: 4px;
+    }
+    .nav-links { display: flex; gap: 28px; font-size: 14px; color: var(--muted); }
+    .nav-links a:hover { color: var(--ink); }
+    .nav-actions { display: flex; gap: 10px; align-items: center; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center;
+      padding: 10px 18px; font-size: 14px; font-weight: 600;
+      border-radius: 6px; border: 1px solid transparent;
+      cursor: pointer; transition: background 0.15s, border-color 0.15s;
+      font-family: inherit;
+    }
+    .btn-primary { background: var(--ink); color: #fff; }
+    .btn-primary:hover { background: #2A2A28; }
+    .btn-outline { background: transparent; border-color: var(--line); color: var(--ink); }
+    .btn-outline:hover { border-color: var(--ink); }
+
+    .hero {
+      padding: 72px 0 64px;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 56px;
+      align-items: start;
+      border-bottom: 1px solid var(--line);
+    }
+    .eyebrow {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-size: clamp(32px, 4.4vw, 48px);
+      line-height: 1.08;
+      letter-spacing: -0.03em;
+      font-weight: 700;
+      margin-bottom: 20px;
+    }
+    .lead {
+      font-size: 17px;
+      color: var(--muted);
+      max-width: 500px;
+      margin-bottom: 32px;
+    }
+    .hero-cta { display: flex; gap: 12px; flex-wrap: wrap; }
+    .footnote { font-size: 12px; color: var(--muted); margin-top: 16px; }
+
+    .preview-card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 24px;
+    }
+    .preview-head {
+      display: flex; justify-content: space-between; align-items: center;
+      padding-bottom: 14px; margin-bottom: 18px;
+      border-bottom: 1px solid var(--line);
+      font-size: 12px; color: var(--muted);
+    }
+    .offer-row {
+      display: flex; justify-content: space-between; align-items: baseline;
+      margin-bottom: 18px;
+    }
+    .offer-price { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+    .offer-meta { font-size: 13px; color: var(--muted); text-align: right; }
+
+    .tile {
+      border-radius: 8px;
+      padding: 16px 18px;
+      margin-bottom: 12px;
+      border: 1px solid;
+    }
+    .tile-good { background: var(--green-bg); border-color: #BBF7D0; }
+    .tile-bad { background: var(--red-bg); border-color: #FECACA; }
+    .tile-top { display: flex; justify-content: space-between; align-items: baseline; }
+    .tile-rate { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+    .tile-good .tile-rate { color: var(--green); }
+    .tile-bad .tile-rate { color: var(--red); }
+    .tile-sub { font-size: 13px; color: var(--ink); margin-top: 4px; }
+    .tile-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; }
+    .tile-good .tile-tag { color: var(--green); }
+    .tile-bad .tile-tag { color: var(--red); }
+
+    .section { padding: 64px 0; border-bottom: 1px solid var(--line); }
+    .section-title {
+      font-size: 24px; font-weight: 700; letter-spacing: -0.02em; margin-bottom: 32px;
+    }
+    .specs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 32px;
+    }
+    .spec h3 { font-size: 15px; font-weight: 600; margin-bottom: 8px; }
+    .spec p { font-size: 14px; color: var(--muted); }
+
+    .pricing-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+    .plan {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 32px;
+      display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .plan-pro { border: 1.5px solid var(--ink); }
+    .plan-name { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    .plan-price { font-size: 36px; font-weight: 700; letter-spacing: -0.03em; margin: 10px 0 4px; }
+    .plan-price span { font-size: 14px; font-weight: 400; color: var(--muted); }
+    .plan-desc { font-size: 14px; color: var(--muted); margin-bottom: 24px; }
+    .plan ul { list-style: none; border-top: 1px solid var(--line); padding-top: 20px; margin-bottom: 28px; }
+    .plan li { font-size: 14px; padding: 6px 0; display: flex; gap: 10px; }
+    .plan li::before { content: "—"; color: var(--muted); }
+
+    .dl-box {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 32px;
+      display: flex; justify-content: space-between; align-items: center; gap: 24px; flex-wrap: wrap;
+    }
+    .dl-meta { font-size: 13px; color: var(--muted); margin-top: 6px; }
+    .steps {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px;
+      margin-top: 24px; padding-top: 24px; border-top: 1px solid var(--line);
+      font-size: 13px; color: var(--muted);
+    }
+    .steps strong { color: var(--ink); display: block; margin-bottom: 4px; }
+
+    footer { padding: 36px 0; font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 16px; }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(20, 20, 19, 0.5);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+      width: 100%; max-width: 400px; padding: 28px; position: relative;
+    }
+    .modal-close {
+      position: absolute; top: 18px; right: 18px; background: none; border: none;
+      font-size: 18px; cursor: pointer; color: var(--muted);
+    }
+    .tabs { display: flex; border-bottom: 1px solid var(--line); margin-bottom: 20px; }
+    .tab {
+      flex: 1; padding: 10px; background: none; border: none; border-bottom: 2px solid transparent;
+      font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer;
+    }
+    .tab.active { color: var(--ink); border-bottom-color: var(--ink); }
+    .field { margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
+    .field input {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px;
+      font-size: 14px; font-family: inherit; background: var(--bg);
+    }
+    .field input:focus { outline: none; border-color: var(--ink); background: #fff; }
+    .status-msg { font-size: 12px; margin-bottom: 12px; min-height: 16px; color: var(--red); }
+
+    @media (max-width: 820px) {
+      .hero, .specs, .pricing-grid, .steps { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="wrap nav">
+      <a href="#" class="brand">
+        <span class="brand-mark">N</span>
+        NettoKurs
+      </a>
+      <nav class="nav-links">
+        <a href="#jak-dziala">Jak działa</a>
+        <a href="#plany">Plany</a>
+        <a href="#pobierz">Pobierz APK</a>
+      </nav>
+      <div class="nav-actions" id="nav-auth">
+        <button class="btn btn-outline" onclick="openModal('login')">Zaloguj</button>
+        <button class="btn btn-primary" onclick="openModal('register')">Załóż konto</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <div>
+        <div class="eyebrow mono">ANDROID · BOLT / UBER / FREENOW</div>
+        <h1>Realna stawka kursu zanim klikniesz Akceptuj.</h1>
+        <p class="lead">
+          Pasywna nakładka na ekran oferty. Przelicza kwotę, dojazd do klienta, prowizję oraz koszt LPG lub benzyny na stawkę zł/km i zł/h na rękę.
+        </p>
+        <div class="hero-cta">
+          <button class="btn btn-primary" onclick="openModal('register')">Załóż konto i pobierz</button>
+          <a href="#plany" class="btn btn-outline">Porównaj Free i PRO</a>
+        </div>
+        <p class="footnote">Aplikacja niczego nie klika i nie wymaga logowania na konto Bolt/Uber.</p>
+      </div>
+
+      <div class="preview-card">
+        <div class="preview-head mono">
+          <span>PODGLĄD KAFELKA</span>
+          <span>PRO · PO PALIWIE</span>
+        </div>
+        <div class="offer-row">
+          <div class="offer-price mono">28,50 zł</div>
+          <div class="offer-meta mono">dolot 1,8 km · kurs 6,2 km · 17 min</div>
+        </div>
+        <div class="tile tile-good">
+          <div class="tile-top">
+            <span class="tile-rate mono">2,43 zł/km</span>
+            <span class="tile-tag mono">BIERZ · 68 zł/h</span>
+          </div>
+          <div class="tile-sub">Na rękę po LPG i serwisie: <strong class="mono">19,40 zł</strong></div>
+        </div>
+        <div class="tile tile-bad" style="margin-bottom:0;">
+          <div class="tile-top">
+            <span class="tile-rate mono">1,12 zł/km</span>
+            <span class="tile-tag mono">ODPUŚĆ · ⚠ STREFA</span>
+          </div>
+          <div class="tile-sub">Wykryto strefę z czarnej listy — doliczono pusty powrót.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="jak-dziala" class="section">
+      <h2 class="section-title">Zaprojektowane bez zbędnych fajerwerków</h2>
+      <div class="specs">
+        <div class="spec">
+          <h3>Pasywny odczyt ekranu</h3>
+          <p>Działa przez systemowy moduł dostępności Androida. Odczytuje wyłącznie liczby z oferty i wyświetla kafelek — zero ingerencji w działanie aplikacji przewozowych.</p>
+        </div>
+        <div class="spec">
+          <h3>Liczenie po kosztach auta</h3>
+          <p>Zamiast kwoty z ekranu widzisz wynik po odjęciu prowizji, VAT, spalania paliwa/LPG, amortyzacji za kilometr oraz procentu dla partnera flotowego.</p>
+        </div>
+        <div class="spec">
+          <h3>Uczciwy limit na urządzenie</h3>
+          <p>Darmowy limit 2 godzin dziennie oraz licencje PRO są weryfikowane po stronie serwera i przypisane do fizycznego identyfikatora telefonu.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="plany" class="section">
+      <h2 class="section-title">Plany dostępu</h2>
+      <div class="pricing-grid">
+        <div class="plan">
+          <div>
+            <div class="plan-name mono">FREE</div>
+            <div class="plan-price mono">0 zł <span>/ mies.</span></div>
+            <div class="plan-desc">Do testów i jazdy dorywczej.</div>
+            <ul>
+              <li>Do 2 godzin pracy nakładki dziennie</li>
+              <li>Stawka zł/km oraz zł/h po prowizji aplikacji</li>
+              <li>Obsługa Bolt, Uber oraz FreeNow</li>
+              <li>Baner reklamowy w panelu ustawień</li>
+            </ul>
+          </div>
+          <button class="btn btn-outline" style="width:100%;" onclick="openModal('register')">Utwórz darmowe konto</button>
+        </div>
+
+        <div class="plan plan-pro">
+          <div>
+            <div class="plan-name mono">PRO</div>
+            <div class="plan-price mono">100 zł <span>/ mies.</span></div>
+            <div class="plan-desc">Dla pełnoetatowych kierowców. Bez limitu i reklam.</div>
+            <ul>
+              <li>Nielimitowany czas pracy 24/7 i zero reklam</li>
+              <li>Kalkulator zysku na rękę (LPG/PB, serwis, flota)</li>
+              <li>Czarna lista stref (automatyczny pusty powrót)</li>
+              <li>Asystent głosowy TTS — czyta stawkę na głos</li>
+              <li>Filtr maksymalnego dolotu i statystyki per aplikacja</li>
+            </ul>
+          </div>
+          <button class="btn btn-primary" style="width:100%;" onclick="openModal('register')">Załóż konto PRO</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="pobierz" class="section" style="border-bottom:none;">
+      <div class="dl-box">
+        <div>
+          <h2 style="font-size:20px; font-weight:700;">Pobierz NettoKurs na Androida</h2>
+          <div class="dl-meta mono">Wersja 2.0.0 · Android 7.0+ · Plik APK</div>
+        </div>
+
+        <div id="dl-locked">
+          <button class="btn btn-primary" onclick="openModal('register')">Zaloguj się, aby pobrać APK</button>
+        </div>
+
+        <div id="dl-unlocked" style="display:none; text-align:right;">
+          <a href="#PODMIEN-LINK-DO-APK" onclick="alert('Podmień link w pliku index.html na adres swojego pliku app-release.apk!')" class="btn btn-primary">Pobierz NettoKurs_v2.0.apk</a>
+          <div class="dl-meta mono" id="dl-user-badge"></div>
+        </div>
+
+        <div class="steps" style="width:100%;">
+          <div><strong>1. Zainstaluj APK</strong>Zezwól przeglądarce na instalację aplikacji z pliku.</div>
+          <div><strong>2. Nadaj uprawnienia</strong>Włącz „Usługę dostępności” oraz „Wyświetlanie nad innymi aplikacjami”.</div>
+          <div><strong>3. Zaloguj się w apce</strong>Użyj tego samego e-maila i hasła. Licencja przypisze się do telefonu.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <span>© 2026 NettoKurs. Niezależne narzędzie dla kierowców.</span>
+    <span>Brak powiązań z Bolt, Uber ani FreeNow.</span>
+  </footer>
+
+  <!-- Auth Modal -->
+  <div class="modal-backdrop" id="modal">
+    <div class="modal">
+      <button class="modal-close" onclick="closeModal()">✕</button>
+      <div class="tabs">
+        <button class="tab active" id="t-reg" onclick="setMode('register')">Rejestracja</button>
+        <button class="tab" id="t-log" onclick="setMode('login')">Logowanie</button>
+      </div>
+      <form onsubmit="submitAuth(event)">
+        <div class="field">
+          <label>Adres e-mail</label>
+          <input type="email" id="f-email" required placeholder="kierowca@domena.pl" />
+        </div>
+        <div class="field">
+          <label>Hasło (min. 6 znaków)</label>
+          <input type="password" id="f-pass" required minlength="6" placeholder="••••••••" />
+        </div>
+        <div class="status-msg" id="f-msg"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%;" id="f-btn">Utwórz konto</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // === KONFIGURACJA SUPABASE (wklej te same klucze co w LicenseManager.kt) ===
+    const SUPABASE_URL = "https://rcmwwowhgzrsyopemyyt.supabase.co";
+    const SUPABASE_ANON_KEY = "sb_publishable_GkNlWrP1bgFFb4vc0l2sgA_V4iTYNdM";
+    const isDemo = SUPABASE_URL.includes("TWOJ_PROJEKT");
+
+    let mode = "register";
+    function openModal(m) { setMode(m); document.getElementById("modal").classList.add("open"); }
+    function closeModal() { document.getElementById("modal").classList.remove("open"); document.getElementById("f-msg").textContent = ""; }
+    function setMode(m) {
+      mode = m;
+      document.getElementById("t-reg").classList.toggle("active", m === "register");
+      document.getElementById("t-log").classList.toggle("active", m === "login");
+      document.getElementById("f-btn").textContent = m === "register" ? "Utwórz konto" : "Zaloguj się";
+      document.getElementById("f-msg").textContent = "";
+    }
+
+    async function submitAuth(e) {
+      e.preventDefault();
+      const email = document.getElementById("f-email").value.trim();
+      const password = document.getElementById("f-pass").value;
+      const msg = document.getElementById("f-msg");
+      msg.style.color = "#5F5E5A";
+      msg.textContent = "Przetwarzanie...";
+
+      if (isDemo) {
+        localStorage.setItem("nk_web_user", JSON.stringify({ email, plan: "FREE (DEMO)" }));
+        closeModal();
+        render();
+        document.getElementById("pobierz").scrollIntoView({ behavior: "smooth" });
+        return;
+      }
+
+      try {
+        const endpoint = mode === "register" ? "/auth/v1/signup" : "/auth/v1/token?grant_type=password";
+        const res = await fetch(SUPABASE_URL + endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "apikey": SUPABASE_ANON_KEY },
+          body: JSON.stringify({ email, password })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          msg.style.color = "#B91C1C";
+          msg.textContent = data.error_description || data.msg || "Błąd autoryzacji.";
+          return;
+        }
+        localStorage.setItem("nk_web_user", JSON.stringify({ email, plan: "AKTYWNE KONTO" }));
+        closeModal();
+        render();
+        document.getElementById("pobierz").scrollIntoView({ behavior: "smooth" });
+      } catch (err) {
+        msg.style.color = "#B91C1C";
+        msg.textContent = "Błąd połączenia z serwerem.";
+      }
+    }
+
+    function logout() { localStorage.removeItem("nk_web_user"); render(); }
+
+    function render() {
+      const raw = localStorage.getItem("nk_web_user");
+      const nav = document.getElementById("nav-auth");
+      const locked = document.getElementById("dl-locked");
+      const unlocked = document.getElementById("dl-unlocked");
+      if (raw) {
+        const u = JSON.parse(raw);
+        nav.innerHTML = `<span class="mono" style="font-size:12px;color:#5F5E5A;">${u.email}</span>
+                         <button class="btn btn-outline" onclick="logout()">Wyloguj</button>`;
+        locked.style.display = "none";
+        unlocked.style.display = "block";
+        document.getElementById("dl-user-badge").textContent = `${u.email} · ${u.plan}`;
+      } else {
+        nav.innerHTML = `<button class="btn btn-outline" onclick="openModal('login')">Zaloguj</button>
+                         <button class="btn btn-primary" onclick="openModal('register')">Załóż konto</button>`;
+        locked.style.display = "block";
+        unlocked.style.display = "none";
+      }
+    }
+    render();
+  </script>
+</body>
+</html>
