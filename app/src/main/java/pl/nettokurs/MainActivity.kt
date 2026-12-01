@@ -2,6 +2,7 @@ package pl.nettokurs
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -21,6 +22,9 @@ import com.google.android.gms.ads.AdRequest
 import com.google.android.gms.ads.AdSize
 import com.google.android.gms.ads.AdView
 import com.google.android.gms.ads.MobileAds
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 
 class MainActivity : Activity() {
@@ -95,6 +99,7 @@ class MainActivity : Activity() {
         root.addView(navBar)
         setContentView(root)
         select(if (isAccessAllowed()) 0 else 3)
+        checkForUpdate()
     }
 
     override fun onResume() {
@@ -111,6 +116,56 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         adView?.destroy()
         super.onDestroy()
+    }
+
+    private fun currentVersionInfo(): Pair<Long, String> {
+        return try {
+            @Suppress("DEPRECATION")
+            val pi = packageManager.getPackageInfo(packageName, 0)
+            val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else @Suppress("DEPRECATION") pi.versionCode.toLong()
+            code to (pi.versionName ?: "?")
+        } catch (_: Throwable) {
+            0L to "?"
+        }
+    }
+
+    private fun checkForUpdate() {
+        val repo = getString(R.string.github_repo).trim()
+        if (repo.isEmpty()) return
+        val (currentCode, _) = currentVersionInfo()
+        Thread {
+            try {
+                val url = URL("https://github.com/$repo/releases/latest/download/version.json")
+                val conn = (url.openConnection() as HttpURLConnection).apply {
+                    instanceFollowRedirects = true
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    setRequestProperty("User-Agent", "NettoKurs-Android")
+                }
+                if (conn.responseCode != 200) return@Thread
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                conn.disconnect()
+                val json = JSONObject(body)
+                val remoteCode = json.optLong("versionCode", 0L)
+                val remoteName = json.optString("versionName", "")
+                val apkUrl = json.optString("apkUrl", "")
+                if (remoteCode > currentCode && apkUrl.isNotEmpty()) {
+                    runOnUiThread {
+                        if (!isFinishing) {
+                            AlertDialog.Builder(this)
+                                .setTitle("Dostępna aktualizacja ($remoteName)")
+                                .setMessage("Jest nowa wersja NettoKurs. Kliknij poniżej, aby pobrać i zainstalować bez utraty ustawień ani logowania.")
+                                .setPositiveButton("Pobierz i zainstaluj") { _, _ ->
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(apkUrl)))
+                                }
+                                .setNegativeButton("Później", null)
+                                .show()
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }.start()
     }
 
     private fun isAccessAllowed(): Boolean {
@@ -207,8 +262,9 @@ class MainActivity : Activity() {
 
         val email = Prefs.str(this, Prefs.USER_EMAIL, "Nie zalogowano")
         val devShort = LicenseManager.deviceHash(this).take(10).uppercase()
+        val (_, verName) = currentVersionInfo()
         val banNote = if (banned) "\n\n✖ To konto zostało zablokowane." else ""
-        tvAccountInfo.text = "Konto: $email\nPlan: ${Prefs.str(this, Prefs.USER_PLAN, "free").uppercase()}\nID urządzenia: $devShort$banNote"
+        tvAccountInfo.text = "Konto: $email\nPlan: ${Prefs.str(this, Prefs.USER_PLAN, "free").uppercase()}\nWersja: $verName\nID urządzenia: $devShort$banNote"
 
         refreshAds()
     }
