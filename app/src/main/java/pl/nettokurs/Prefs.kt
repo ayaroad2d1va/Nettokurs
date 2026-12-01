@@ -30,6 +30,7 @@ object Prefs {
 
     // Sesja i licencja
     const val AUTH_TOKEN = "auth_token"
+    const val REFRESH_TOKEN = "refresh_token"
     const val USER_EMAIL = "user_email"
     const val USER_PLAN = "user_plan"       // "free", "pro", "beta"
     const val USED_SEC = "used_sec"
@@ -121,12 +122,14 @@ object Prefs {
         return n to (if (n > 0) s.getFloat("st_sum_${app.name}", 0f) / n else 0f)
     }
 
-    fun logout(c: Context) {
+   fun logout(c: Context) {
         sp(c).edit()
             .remove(AUTH_TOKEN)
+            .remove(REFRESH_TOKEN)
             .remove(USER_EMAIL)
             .putString(USER_PLAN, "free")
             .putBoolean(IS_BANNED, false)
             .apply()
     }
+    
 }
