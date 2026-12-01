@@ -43,6 +43,7 @@ class OfferService : AccessibilityService() {
     private var shownKey = ""
     private var dismissedKey = ""
     private val seenPkgs = HashSet<String>()
+    private val recentLogged = HashMap<String, Long>()
 
     private val goneR = Runnable { hideNow(); shownKey = ""; dismissedKey = "" }
     private val autoR = Runnable { hideNow() }
@@ -116,21 +117,30 @@ class OfferService : AccessibilityService() {
         val matchedZone = Prefs.deadZoneWords(this).firstOrNull { foundTexts.contains(it) }
         val (effectiveLevel, smartTag) = applySmartThresholds(r, matchedZone, idleMin)
 
-        Prefs.addStat(this, o.app, r.perKm)
+        // Deduplikacja zapisu (30 s cooldown dla identycznej oferty)
+        val lastLogged = recentLogged[key] ?: 0L
+        if (nowMs - lastLogged >= 30_000L) {
+            recentLogged[key] = nowMs
+            if (recentLogged.size > 50) {
+                recentLogged.entries.removeAll { nowMs - it.value >= 30_000L }
+            }
 
-        // Ciche zasilanie własnej mapy popytu w Supabase
-        val grid = passiveGridLocation()
-        LicenseManager.logDemand(
-            this,
-            o.app.label,
-            grid?.first,
-            grid?.second,
-            matchedZone,
-            o.price.toDouble(),
-            r.km.toDouble(),
-            o.pickKm.toDouble(),
-            r.perKm.toDouble()
-        )
+            Prefs.addStat(this, o.app, r.perKm)
+
+            // Ciche zasilanie własnej mapy popytu w Supabase
+            val grid = passiveGridLocation()
+            LicenseManager.logDemand(
+                this,
+                o.app.label,
+                grid?.first,
+                grid?.second,
+                matchedZone,
+                o.price.toDouble(),
+                r.km.toDouble(),
+                o.pickKm.toDouble(),
+                r.perKm.toDouble()
+            )
+        }
 
         show(o, r, effectiveLevel, smartTag)
         h.removeCallbacks(autoR); h.postDelayed(autoR, Prefs.hideSec(this).coerceIn(3, 60) * 1000L)
@@ -261,7 +271,7 @@ class OfferService : AccessibilityService() {
 
     private fun fmtMin(m: Double): String {
         val t = m.toInt()
-       return if (t >= 60) "${t / 60} h ${t % 60} min" else "$t min"
+        return if (t >= 60) "${t / 60} h ${t % 60} min" else "$t min"
     }
 
     private fun show(o: Offer, r: Result, level: Level, smartTag: String) {
