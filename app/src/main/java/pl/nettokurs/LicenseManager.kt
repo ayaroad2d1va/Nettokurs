@@ -71,7 +71,9 @@ object LicenseManager {
                 }
                 val json = JSONObject(resp)
                 val token = json.getString("access_token")
+                val refresh = json.optString("refresh_token", "")
                 Prefs.setStr(c, Prefs.AUTH_TOKEN, token)
+                if (refresh.isNotEmpty()) Prefs.setStr(c, Prefs.REFRESH_TOKEN, refresh)
                 Prefs.setStr(c, Prefs.USER_EMAIL, email)
                 val syncErr = syncLicenseBlocking(c, 0)
                 if (syncErr != null) {
@@ -138,8 +140,7 @@ object LicenseManager {
         ratePerKm: Double
     ) {
         if (isLocalDemoMode()) return
-        val token = Prefs.str(c, Prefs.AUTH_TOKEN)
-        if (token.isEmpty()) return
+        if (Prefs.str(c, Prefs.AUTH_TOKEN).isEmpty()) return
         io.execute {
             try {
                 val body = JSONObject().apply {
@@ -154,7 +155,7 @@ object LicenseManager {
                     put("pickup_km", Math.round(pickupKm * 100.0) / 100.0)
                     put("rate_per_km", Math.round(ratePerKm * 100.0) / 100.0)
                 }.toString()
-                val (code, resp) = post("$SUPABASE_URL/rest/v1/demand_logs", body, token)
+                val (code, resp) = postWithAuth(c, "$SUPABASE_URL/rest/v1/demand_logs", body)
                 if (code !in 200..299) {
                     Log.w("NettoKurs", "demand_log HTTP $code:$resp")
                 }
@@ -165,14 +166,13 @@ object LicenseManager {
     }
 
     private fun syncLicenseBlocking(c: Context, addSec: Int): String? {
-        val token = Prefs.str(c, Prefs.AUTH_TOKEN)
-        if (token.isEmpty()) return "Brak sesji"
+        if (Prefs.str(c, Prefs.AUTH_TOKEN).isEmpty()) return "Brak sesji"
         return try {
             val payload = JSONObject()
                 .put("p_device_hash", deviceHash(c))
                 .put("p_add_seconds", addSec)
                 .toString()
-            val (code, resp) = post("$SUPABASE_URL/rest/v1/rpc/heartbeat_usage", payload, token)
+            val (code, resp) = postWithAuth(c, "$SUPABASE_URL/rest/v1/rpc/heartbeat_usage", payload)
             if (code !in 200..299) {
                 Log.w("NettoKurs", "heartbeat HTTP $code:$resp")
                 return null
@@ -196,6 +196,42 @@ object LicenseManager {
             Log.e("NettoKurs", "sync error", e)
             null
         }
+    }
+
+    private fun refreshSessionBlocking(c: Context): String? {
+        val refresh = Prefs.str(c, Prefs.REFRESH_TOKEN)
+        if (refresh.isEmpty()) return null
+        return try {
+            val body = JSONObject().put("refresh_token", refresh).toString()
+            val (code, resp) = post("$SUPABASE_URL/auth/v1/token?grant_type=refresh_token", body, null)
+            if (code !in 200..299) {
+                Log.w("NettoKurs", "refresh HTTP $code:$resp")
+                return null
+            }
+            val json = JSONObject(resp)
+            val newToken = json.optString("access_token", "")
+            val newRefresh = json.optString("refresh_token", "")
+            if (newToken.isEmpty()) return null
+            Prefs.setStr(c, Prefs.AUTH_TOKEN, newToken)
+            if (newRefresh.isNotEmpty()) Prefs.setStr(c, Prefs.REFRESH_TOKEN, newRefresh)
+            newToken
+        } catch (e: Exception) {
+            Log.e("NettoKurs", "refresh error", e)
+            null
+        }
+    }
+
+    private fun postWithAuth(c: Context, urlStr: String, body: String): Pair<Int, String> {
+        val token = Prefs.str(c, Prefs.AUTH_TOKEN)
+        if (token.isEmpty()) return 401 to "no token"
+        val res = post(urlStr, body, token)
+        if (res.first == 401) {
+            val newToken = refreshSessionBlocking(c)
+            if (newToken != null) {
+                return post(urlStr, body, newToken)
+            }
+        }
+        return res
     }
 
     private fun post(urlStr: String, body: String, bearer: String?): Pair<Int, String> {
