@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+
 android {
     namespace = "pl.nettokurs"
     compileSdk = 34
@@ -11,8 +13,20 @@ android {
         applicationId = "pl.nettokurs"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 10 + runNumber
+        versionName = "2.2.$runNumber"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksFile = rootProject.file("nettokurs.jks")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -23,9 +37,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Tymczasowo podpisuje kluczem debug, żeby APK z GitHub Actions od razu się instalowało.
-            // Przed publikacją w Google Play podmień na własny keystore (signingConfigs.create("release")).
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (rootProject.file("nettokurs.jks").exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
         debug {
             isMinifyEnabled = false
