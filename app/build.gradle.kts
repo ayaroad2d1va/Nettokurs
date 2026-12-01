@@ -4,6 +4,7 @@ plugins {
 }
 
 val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+val ghRepo = System.getenv("GITHUB_REPOSITORY") ?: ""
 
 android {
     namespace = "pl.nettokurs"
@@ -15,6 +16,7 @@ android {
         targetSdk = 34
         versionCode = 10 + runNumber
         versionName = "2.2.$runNumber"
+        resValue("string", "github_repo", ghRepo)
     }
 
     signingConfigs {
